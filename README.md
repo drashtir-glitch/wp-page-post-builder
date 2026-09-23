@@ -1,75 +1,138 @@
-# WordPress MCP Plugin Extensions
+# Custom REST Endpoints — MCP Wordpress Extension for post creation
 
-This document explains the custom extensions added to the WordPress MCP plugin:
-1. The **`upload_media`** MCP tool (`handle_tool_run_request_2`).
-2. The **`/custom/v1/direct-media-upload`** custom REST API endpoint for image processing/extraction from Word documents.
+The `post-creation` skill relies on three bespoke WordPress REST routes under the `/custom/v1` namespace. These are not stock WordPress or plugin endpoints — they were purpose-built for this AI-driven draft-creation workflow (the site's registered plugin list has no dedicated public plugin for them, so they most likely live in a small custom/mu-plugin on the site). WordPress's own route introspection doesn't expose field-level schemas for them, so what follows is reconstructed from how the skill actually calls and consumes each one.
 
----
-
-## 1. `upload_media` MCP Tool
-
-### Overview
-The `upload_media` tool extends the basic REST API toolset (`run_api_function`) by adding support for multipart form data (`multipart/form-data`) uploads. This allows MCP client interfaces (like Claude Desktop or VS Code extensions) to send actual files to the WordPress REST API (typically `/wp/v2/media`).
-
-*   **Tool Name**: `upload_media`
-*   **Callback Function**: [`handle_tool_run_request_2`](file:///Users/drashti.r/Local%20Sites/demo/app/public/wp-content/plugins/wordpress-mcp/includes/Tools/McpRestApiCrud.php#L256)
-*   **Location**: [McpRestApiCrud.php](file:///Users/drashti.r/Local%20Sites/demo/app/public/wp-content/plugins/wordpress-mcp/includes/Tools/McpRestApiCrud.php#L131-L169)
-
-### Input Schema
-The tool accepts an object with the following properties:
-*   `route` (string, **required**): The REST API route for media upload (e.g., `/wp/v2/media`).
-*   `method` (string, **required**): HTTP method, which must be `POST`.
-*   `data` (object, optional): A standard key-value payload representing the post parameters (e.g., description, title, caption, post ID to attach the media to).
-*   `files` (object, optional): A mapping of multipart form field names to absolute local file paths (e.g., `{"file": "/path/to/your/image.jpg"}`).
-
-### Implementation Details
-*   **File Verification**: Checks if the specified file paths exist locally before attempting upload.
-*   **MIME-Type Resolution**: Automatically determines the MIME type using `wp_check_filetype()` to provide accurate cURL file creation metadata.
-*   **Auth Propagation**: Proxies the authorization headers (`Authorization: Bearer <token>`) passed from the MCP environment so that the requests are correctly authenticated against WordPress core.
-*   **cURL Integration**: Uses PHP cURL with `CURLOPT_POSTFIELDS` and `curl_file_create` to send the payload to the WordPress REST API endpoint.
-*   **JSON fallback**: If no `files` array is supplied, the tool falls back to the standard JSON body-based request handler.
+All three sit behind the standard WordPress REST authentication used by the rest of the skill (no separate auth scheme is implied anywhere in the skill).
 
 ---
 
-## 2. Image Processing & Extraction REST Endpoint
+## 1. `GET /custom/v1/post-template-profile`
 
-### Overview
-This is a custom, lightweight Must-Use (MU) plugin endpoint designed to accept uploaded documents (specifically Word files like `.doc`/`.docx`) and extract embedded images directly into the WordPress Media Library. Additionally, it automates WebP optimization for PNG and JPEG files on upload.
+**Purpose:** Gives the skill a single, pre-digested summary of "how this site builds a post of this type," so it doesn't have to reverse-engineer the site's conventions from scratch on every run.
 
-*   **Plugin Name**: `mcp-media-upload-bridge`
-*   **REST Route**: `POST /wp-json/custom/v1/direct-media-upload`
-*   **Callback Function**: [`handle_direct_multipart_upload`](file:///Users/drashti.r/Local%20Sites/demo/app/public/wp-content/plugins/wordpress-mcp/includes/mu-plugin-image-processing.php#L31)
-*   **Location**: [mu-plugin-image-processing.php](file:///Users/drashti.r/Local%20Sites/demo/app/public/wp-content/plugins/wordpress-mcp/includes/mu-plugin-image-processing.php)
-*   **Authentication**: Public endpoint (permission callback is `__return_true`).
+**Called:** Once, during Step 0 (Capability Probe), before anything else happens.
 
-### Key Capabilities
+**Request:**
+```
+GET /custom/v1/post-template-profile?post_type={resolved_type}
+GET /custom/v1/post-template-profile?post_type={resolved_type}&reference_post_id={id}
+```
+- `post_type` — the post type resolved from the document's URL Path (e.g. `blog`).
+- `reference_post_id` (optional) — pins the profile to one specific existing post rather than whatever the endpoint would otherwise pick as its example.
 
-#### 1. Document Extraction (`.doc` / `.docx`)
-When a file is uploaded to the `file` parameter, the endpoint checks if the file has a `.doc` or `.docx` extension:
-*   It opens the document as a ZIP archive (`ZipArchive`).
-*   It traverses the ZIP structure to identify media assets located in directories like `word/media/` or `media/` with valid image extensions (`png`, `jpg`, `jpeg`, `gif`, `webp`, `bmp`, `svg`, `tif`, `tiff`).
-*   For each image found, it extracts the binary data, creates a temporary file, and registers it in the WordPress Media Library using `media_handle_sideload`.
-*   Extracted images are assigned a custom description tracking their source: `Image extracted from <original_filename>`.
+**Response (consumed fields):**
+- authoring mode (Elementor / Gutenberg / Classic HTML)
+- heading levels/roles used for section vs. sub-section headings
+- link domain and link attribute conventions
+- CTA structure (which component/widget the site's CTAs use)
+- FAQ structure (which component/widget the site's FAQs use)
+- categories
+- featured media convention
+- taxonomies applicable to the post type
+- the exact ACF conclusion field name (if the site stores conclusions in ACF)
+- relevant meta flags
 
-#### 2. Automatic WebP Conversion & Optimization
-Before sideloading JPEGs or PNGs (either standalone or extracted from documents), the endpoint:
-*   Detects if the file is of type `image/jpeg` or `image/png`.
-*   Loads the image using GD library's `imagecreatefromstring`.
-*   **Preserves Transparency**: Ensures alpha channels are kept intact for PNGs (`imagealphablending( $image, true )` and `imagesavealpha( $image, true )`).
-*   **Conversion to WebP**: Converts and saves the image to a WebP temporary file at compression quality `82` (`imagewebp(..., 82)`).
-*   Updates the PHP file array metadata to route the newly generated `.webp` file to the Media Library instead of the original, bulkier file.
+**Behavior implied by the skill:** this is effectively a "content model summary" endpoint — it appears to inspect an existing (or specified) post of the given type server-side and return a normalized description of its structure, so the skill can clone that structure faithfully rather than guessing. It's explicitly the *preferred* source of this information.
 
-### Response Format
-On success, it returns:
+**Failure mode:** if it returns 404 (not implemented for this site/post type), the skill falls back to manually probing `/wp/v2/types`, `/wp/v2/taxonomies`, a raw ACF sample from `/wp/v2/posts`, and a full fetch of a recent published post to derive the same information by hand (Steps 0a–0f). So this endpoint is a shortcut/optimization over that manual probe sequence, not a hard dependency.
+
+---
+
+## 2. `POST /custom/v1/direct-media-upload`
+
+**Purpose:** Extracts and uploads the images embedded in a **Google Doc** directly into the WordPress media library, server-side — without the images ever passing through the model as base64 data.
+
+**Called:** Once during Step 4 (Extract and Upload Images), only when the source is a Google Doc and the document contains images.
+
+**Request:**
 ```json
+POST /custom/v1/direct-media-upload
 {
-  "success": true,
-  "extracted_images": [
-    {
-      "attachment_id": 1234,
-      "url": "http://your-site.local/wp-content/uploads/2026/07/document-name-image1.webp",
-      "filename": "document-name-image1.webp"
-    }
-  ]
+  "google_doc_url": "https://docs.google.com/document/d/<id>/",
+  "_fields": "extracted_images,success"
 }
 ```
+- The skill is explicit that this takes a `google_doc_url`, **not** a `files` upload payload.
+
+**Response (consumed fields):**
+- `extracted_images` — an array of uploaded images, each with:
+  - `attachment_id`
+  - `url`
+  - `filename`
+- `success`
+
+**Behavior implied by the skill:** the endpoint must, server-side, open the given Google Doc, pull out each embedded image, and create a WordPress media attachment for each one directly (bypassing `/wp/v2/media`), returning the resulting attachment IDs/URLs/filenames. The skill explicitly does **not** trust the array's order to reflect the document's image order — it re-matches each returned image back to its position in the document by **filename stem**, using the placement map it built in Step 1 from the document's `document.xml`. This implies the endpoint's own internal ordering isn't guaranteed to match reading order, so ordering fidelity is the caller's responsibility, not the endpoint's.
+
+**Failure modes documented by the skill:**
+- `missing_url` — retry the same call with `google_doc_url` explicitly set.
+- 404 — treated as "media bridge missing"; the skill reports the images as skipped rather than falling back to a different upload path.
+- If the endpoint's text export reports no images, the skill does not trust that at face value — it independently checks `document.xml` before concluding there are none.
+
+---
+
+## 3. `POST /custom/v1/create-post-from-template`
+
+**Purpose:** The main "build the post" endpoint. It takes structured content (title, body, CTA, FAQs, taxonomy IDs, etc.) plus a reference post ID, and produces a new WordPress draft that reuses that reference post's exact structural wrapper (Elementor sections, Gutenberg prefix/wrapper/suffix blocks, or classic HTML conventions) around the new content.
+
+**Called:** Once during Step 6 (Create Draft) — this is the *preferred* path; native `/wp/v2/{rest_base}` POST is only used as a fallback.
+
+**Request:**
+```json
+POST /custom/v1/create-post-from-template
+{
+  "reference_post_id": 123,
+  "post_type": "post",
+  "title": "...",
+  "slug": "...",
+  "excerpt": "...",
+  "body_html": "...",
+  "cta": {
+    "heading": "...",
+    "text_html": "<p>...</p>",
+    "button_text": "...",
+    "button_url": "..."
+  },
+  "faqs": [{ "q": "...", "a": "..." }],
+  "categories": [1],
+  "featured_media": 123,
+  "heading_roles": { "section": "h3", "sub": "h4" },
+  "conclusion_html": "...",
+  "acf_conclusion_field": "...",
+  "meta": {},
+  "status": "draft",
+  "_fields": "id,slug,slug_collision,status,authoring_mode,heading_roles,components,edit_url,elementor_url,warnings"
+}
+```
+
+**What it does, based on the fields it accepts and returns:**
+- Clones the reference post's structure — for Elementor this means the `_elementor_data` section/widget tree; for Gutenberg the prefix/wrapper/suffix block sequence; for classic sites, the heading/link/table conventions — and drops the supplied `body_html` into the article-content slot of that structure.
+- Renders the CTA into whatever component the reference post actually uses for CTAs (a section/widget for Elementor, a specific block for Gutenberg), using the `cta` object's heading/body/button fields.
+- Renders `faqs` into the reference post's FAQ component (an accordion for Elementor, the equivalent block for Gutenberg).
+- Assigns `categories` and `featured_media` directly.
+- Applies `heading_roles` to normalize section/sub-section heading levels to match the reference post's dialect.
+- Places the conclusion either in the body (as part of `body_html`) or in the ACF field named by `acf_conclusion_field`, per whichever convention the reference post follows.
+- Writes any `meta` (SEO fields) supplied.
+- Always creates the post with `status: "draft"` — the skill never allows this endpoint to publish.
+- Reports back `slug_collision`, `authoring_mode`, `components` (which CTA/FAQ/etc. components it actually used), and `warnings` — implying the endpoint does its own internal validation/decision-making about how to fit the content into the reference structure, and surfaces uncertainty through `warnings` rather than failing silently.
+
+**Critical caveat the skill enforces:** the endpoint's own response is **not trusted** as proof of success. After calling it, the skill always re-fetches the saved post (`GET {rest_base}/{id}?context=edit&_fields=content`) and independently verifies:
+- the block markup is genuinely structured Gutenberg (not plain/unwrapped HTML mislabeled as Gutenberg),
+- the reference post's prefix/wrapper/suffix blocks and any required ACF blocks are actually present,
+- `block_version` reflects the structured version,
+- taxonomies reported as "inherited from reference post" were actually saved — a message alone is not accepted as proof.
+
+This implies the endpoint can occasionally report a successful structured result while actually saving degraded plain-HTML content or incomplete taxonomy assignments — which is why the skill treats every call to it as "propose," with the follow-up GET as "confirm."
+
+**Failure/fallback path:** if this endpoint 404s or otherwise isn't usable, the skill falls back to native REST — `POST {rest_base}` for the base post, followed by a `POST {rest_base}/{id}` meta update carrying `_elementor_data` for Elementor sites — rebuilding by hand what this endpoint would otherwise have done in one call.
+
+---
+
+## Summary
+
+| Endpoint | Method | Role | Hard dependency? |
+|---|---|---|---|
+| `/custom/v1/post-template-profile` | GET | Summarizes the site's post structure/conventions | No — manual probe fallback exists |
+| `/custom/v1/direct-media-upload` | POST | Extracts & uploads Google Doc images server-side | No documented fallback — treated as skip-and-report on failure |
+| `/custom/v1/create-post-from-template` | POST | Builds the draft in the site's native structure | No — native REST + manual Elementor meta fallback exists |
+
+All three exist to save the skill from re-deriving the site's exact authoring conventions and image-handling by hand on every run — but for all three, the skill independently re-verifies the result rather than trusting the endpoint's own success response.
