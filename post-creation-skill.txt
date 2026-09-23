@@ -1,0 +1,85 @@
+POST-CREATION SKILL
+Create a WordPress draft post from a Google Doc or .docx, matching the site's existing Elementor, Gutenberg, or classic HTML structure.
+
+WHAT IT DOES
+
+This skill turns a source document into a WordPress draft post whose structure, taxonomies, headings, links, CTA/FAQ components, and image handling mirror how the target site already builds its posts. It never publishes - every post is created or updated with status: draft.
+
+It works by first probing the site's existing content model (post type, taxonomies, ACF fields, and an example reference post), then parsing the source document, then assembling the draft in whichever authoring mode the site actually uses (Elementor, Gutenberg, or classic HTML), and finally verifying what was actually saved rather than trusting the creation response alone.
+
+REQUIRED TOOLS
+
+- wordpress-mcp:run_api_function
+- wordpress-mcp:get_function_details
+- wordpress-mcp:upload_media
+
+WORKFLOW
+
+1. Capability probe (once per site)
+   Resolves the post type and rest_base, the applicable taxonomies (author/tag/category), the exact ACF conclusion field name (if any), and a full content profile from /custom/v1/post-template-profile or a fallback probe of the most recent published post. This also determines the authoring mode (Elementor, Gutenberg, or Classic HTML) and records the reference post's structural wrapper (prefix/wrapper/suffix blocks, CTA/FAQ components, heading and link conventions).
+
+2. Read and parse the document
+   Extracts title, author(s), URL path, tags, body, conclusion, FAQs, CTA, excerpt, meta title/description, and image placement. Internal notes and editorial/workflow instructions in the document are stripped out and never copied into the post. .docx structure is read from document.xml as the source of truth.
+
+3. Resolve the slug
+   Derived from the document's URL Path, with a live collision check against existing posts of any status. Collisions are surfaced explicitly rather than silently appended with "-2".
+
+4. Resolve taxonomies
+   Matches document tags/authors to the site's real taxonomies, creating missing terms only when genuinely absent, and never leaving a post Uncategorized.
+
+5. Extract and upload images
+   For Google Docs, images are pulled via /custom/v1/direct-media-upload and mapped back to their document position by filename stem, not by upload order.
+
+6. Build the content, for the resolved authoring mode:
+   - Elementor: clones the reference _elementor_data structure, replaces the article content, generates fresh element IDs, and also writes a plain-HTML fallback to content.
+   - Gutenberg: clones the reference prefix/wrapper/suffix blocks around freshly built article blocks, preserving ACF field keys, attachment IDs, and custom blocks.
+   - Classic HTML: uses the reference site's heading levels, link attributes, and table/CTA conventions.
+
+7. Handle the conclusion
+   Placed in the ACF conclusion field or left in the body, matching whatever the reference post actually does, and never both.
+
+8. Create the draft
+   Preferably via /custom/v1/create-post-from-template, falling back to native REST endpoints if needed. After creation, the skill re-fetches the saved post to confirm the block structure, taxonomies, and ACF values actually persisted - it does not trust the creation endpoint's response alone.
+
+9. Verify SEO metadata
+   When the document supplied any, by reading it back after the write.
+
+10. Update the ACF conclusion field
+    If applicable, and confirm the save.
+
+11. Support draft revisions
+    Corrections update the existing draft where possible; superseded Elementor drafts that can't be deleted are renamed and re-slugged for manual cleanup.
+
+12. Run a full validation pass
+    Against a checklist covering post type, slug, authoring mode fidelity, taxonomy persistence, image order/alt text, conclusion placement, and draft status.
+
+13. Report the result
+    In a structured summary (title, post ID, slug, status, authoring mode, taxonomies, structure, images, edit/view URLs, and any items needing manual review).
+
+KEY RULES
+
+- Always creates/updates as draft - never publishes.
+- Uses _fields on every write to keep responses minimal.
+- Never invents SEO metadata, taxonomies, or ACF field values that weren't in the source document.
+- Never drops document content or the conclusion.
+- Never silently swallows errors - collisions, failed taxonomy saves, failed ACF writes, and unregistered SEO fields are all surfaced to the user for manual follow-up.
+- Does not call get_site_info or list_api_functions.
+
+CUSTOM ENDPOINTS USED
+
+- GET /custom/v1/post-template-profile
+  Summarizes the site's post structure and conventions (authoring mode, heading/link dialect, CTA/FAQ components, taxonomies, ACF conclusion field) so the skill doesn't have to reverse-engineer it by hand. If unavailable, the skill falls back to manually probing /wp/v2/types, /wp/v2/taxonomies, an ACF sample, and a recent published post.
+
+- POST /custom/v1/direct-media-upload
+  Extracts images embedded in a Google Doc and uploads them straight into the WordPress media library server-side, returning attachment_id, url, and filename for each. The skill re-matches these back to document position by filename, since return order isn't trusted to match document order.
+
+- POST /custom/v1/create-post-from-template
+  Builds the draft by cloning a reference post's structure (Elementor sections, Gutenberg block wrapper, or classic HTML conventions) around the supplied content, CTA, FAQs, and taxonomies. The skill never trusts this endpoint's own success response - it always re-fetches the saved post afterward to confirm the structure, taxonomies, and conclusion field actually persisted correctly.
+
+ERROR HANDLING
+
+The skill has explicit fallback behavior for common failure modes: unresolved post types, slug collisions, a Gutenberg endpoint that reports structured content but actually saves plain HTML, taxonomies reported as inherited but missing from the saved post, missing SEO plugins, failed media bridges, oversized image uploads, and posts that can't be deleted. In each case it reports the specific issue rather than proceeding silently.
+
+WHEN TO USE
+
+Trigger this skill when a user uploads a blog/article document and asks to create, draft, or publish it as a WordPress post - especially phrases like "add blog from doc," "publish blog post," "create blog from document," or "upload blog to WordPress" involving a sync-mcp/WordPress MCP connection.
