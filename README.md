@@ -10,7 +10,7 @@ This repository has two parts that work together:
 ## Before you start
 
 - **It creates drafts only.** Nothing is published without your explicit yes.
-- **It reuses your site's design.** New pages are built from sections that already exist on your site, so the site needs some finished pages or posts to copy from. It does not design new layouts or write custom CSS.
+- **It reuses your site's design.** New pages are built from sections that already exist on your site, so the site needs some finished pages or posts to copy from. On a classic editor site it adds plain content instead. It does not design new layouts or write custom CSS.
 - **It keeps your wording.** It does not write missing content. Gaps such as a missing author, featured image or SEO description are listed in the report.
 - **Use a local or staging site first.** The skill stops and asks if the site looks live.
 - **Use a clean document.** Use real headings, and include the slug, author, tags and SEO text if you have them.
@@ -21,13 +21,20 @@ This repository has two parts that work together:
 | Page builder | Status |
 |---|---|
 | Gutenberg, including ACF blocks | **Tested** with pages and blog posts, on desktop and mobile. Recommended. |
-| Elementor | Supported by the plugin, but **not tested yet**. Try it on a staging site first. |
+| Elementor | **Tested** on a local site with Elementor 4.2.4 (section and column layouts): building, filling and repairing a draft. Also used successfully on a staging site. Layouts made with Flexbox containers or the Atomic Editor have not been tested separately. |
 | Bricks, Beaver Builder, Breakdance, Oxygen, Divi, WPBakery | Detected only. The plugin cannot build drafts for these. |
-| Classic editor | Not supported by the build endpoint. |
+| Classic editor (no blocks or page builder) | **Tested.** The content is saved as plain HTML: headings, paragraphs, lists and links, styled by your theme. See below. |
+
+**How the format is chosen:** the plugin looks at the item used as the reference, or the newest published item of that type. If it uses Elementor or blocks, the draft does too. If it uses neither, or there is nothing published yet, the draft is plain HTML.
+
+**Classic editor drafts** are made by the `create-post-from-template` endpoint, and there are no sections to copy. Two things to know:
+
+- `page-post-creation-sdlc` hands these sites to a separate skill, `post-creation`, which is not in this repository. Install it too if your site uses the classic editor.
+- If you give no featured image or categories, they are copied from the reference item. Check them before publishing.
 
 **Works best for:** blog posts, news, case studies, and landing or service pages on a site that already has similar content.
 
-**Not suited to:** new sites with no content, brand-new designs, or sites mainly built with an unsupported page builder.
+**Not suited to:** designed pages on new sites with nothing to copy from, brand-new designs, or sites mainly built with an unsupported page builder.
 
 **Content it can read**
 
@@ -130,7 +137,7 @@ Base: `/wp-json/wpmcp/v1/content`. The user must be able to edit posts.
 | `POST /build` | `post_type`, `title`, `slug`, `source_id`, `sections` | Create a draft. Send `post_id` with `replace` or `remove` to change one |
 | `GET /check` | `post_id` | Pass/fail list and preview link |
 
-- `build` changes only unpublished drafts that it created.
+- `build` changes only unpublished drafts that it created. It writes Gutenberg or Elementor content, never classic HTML.
 - `{{src:5}}` or `{{src:5-7}}` inserts the exact text of those source blocks.
 - Do not send block markup (`<!-- wp:... -->`) in a section's `html`. Content can be lost. Send plain HTML or use `source_blocks`.
 - SEO fields are supported for Yoast SEO and Rank Math.
@@ -146,7 +153,7 @@ Base: `/wp-json`.
 | `POST /wpmcp/v1/media/upload-base64` | `filename`, `file_data`, `title`, `alt_text`, `caption`, `post_id` | Upload one image as base64, up to about 15 MB. SVG is refused |
 | `POST /custom/v1/direct-media-upload` | `google_doc_url` | Import the images from a Google Doc, converting JPG and PNG to WebP |
 | `GET /custom/v1/post-template-profile` | `post_type`, `reference_post_id` | Describe how existing posts of a type are built |
-| `POST /custom/v1/create-post-from-template` | See `includes/extended/post-templates.php` | Create a draft modelled on an existing post |
+| `POST /custom/v1/create-post-from-template` | See `includes/extended/post-templates.php` | Create a draft modelled on an existing post, as Elementor, blocks or classic HTML |
 
 ### Files
 
