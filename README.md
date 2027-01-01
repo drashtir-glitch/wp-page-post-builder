@@ -1,6 +1,16 @@
 # WordPress MCP Extended
 
-Turn a document into a tested WordPress draft with Claude.
+Turn a document, Jira ticket or pasted content into a WordPress page or post that follows your website's own structure.
+
+Give Claude the content, and it:
+
+- **Learns your site's structure** from its current pages and posts.
+- **Matches the content to your existing blocks.** Each part goes into the block that suits its layout: FAQs into your FAQ block, cards into your cards block, a quote into your testimonial block.
+- **Copies those blocks exactly**, with the same design, colors, fonts and spacing, and fills them with your text, links and images.
+- **Fits the layout to the content**, for example by adding or removing cards to match the number of items.
+- **Tests the result** and gives you an unpublished draft to review.
+
+If no existing block is a close match, it uses the nearest one and tells you in the report.
 
 This repository has two parts that work together:
 
