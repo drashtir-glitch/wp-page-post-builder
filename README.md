@@ -1,4 +1,4 @@
-# WordPress MCP Extended
+# WordPress Page Post Builder
 
 Turn a document, Jira ticket or pasted content into a WordPress page or post that follows your website's own structure.
 
