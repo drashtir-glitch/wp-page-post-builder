@@ -102,16 +102,46 @@ Give Claude the content and the site name:
 
 You can also say what type it is, which slug to use, or which existing page to match.
 
-## How the skill works
+## How it works: the SDLC cycle
 
-1. **Read.** Turns the document into numbered blocks and adds its images to the Media Library.
-2. **Plan.** Checks the site, page builder and slug, then matches each part of the document to an existing section.
-3. **Build.** Copies those sections and fills them with the document's exact text.
-4. **Test and fix.** Checks text, links, images, headings, PHP errors and SEO fields, then looks at the page on desktop and mobile. Repeats up to 3 times.
-5. **Report.** Gives you the edit and preview links, what was matched and fixed, and what still needs a person.
-6. **Publish.** Only if you say yes.
+Every page or post goes through a full software development life cycle (SDLC): requirements, plan, build, test, fix, review and deploy. Claude runs the cycle up to review. Deployment waits for you.
 
-It stops to ask you only when it cannot read the content, the site is live or unclear, the slug is already used, or a problem remains after 3 rounds.
+```mermaid
+flowchart LR
+  A[1. Requirements] --> B[2. Plan] --> C[3. Build draft] --> D[4. Test]
+  D -- problems found --> E[5. Fix]
+  E -- up to 3 rounds --> D
+  D -- passed --> F[6. Review]
+  F -- changes wanted --> C
+  F -- you say yes --> G[7. Deploy]
+```
+
+| Phase | What happens | Endpoint | Result |
+|---|---|---|---|
+| **1. Requirements** | Reads the document, link or Jira ticket. Separates page content from internal notes and lists gaps. Requirements in a ticket, such as the URL or due date, come first | `source`, `upload-link` | Numbered content blocks; images in the Media Library |
+| **2. Plan** | Checks the environment, page builder and slug. Chooses the content type and matches each part of the document to an existing section | `start`, `sections`, `section` | A section plan |
+| **3. Build** | Copies the chosen sections and fills them with the document's exact text | `build` | An unpublished draft |
+| **4. Test** | Runs the automatic checks, then views the page on desktop and at 375 px mobile width beside an existing page | `check` | Pass, warning or fail for each check |
+| **5. Fix** | Repairs only the sections with problems, then tests again, up to 3 rounds | `build` with `post_id` | An updated draft |
+| **6. Review** | Reports what was matched, passed, fixed and not tested, and what needs a person | none | Edit link, preview link and report |
+| **7. Deploy** | After your yes: confirms the draft has not changed and the slug is still free, publishes, then checks the public page on desktop and mobile. If something is wrong, sets it back to draft | WordPress core REST API | A published page |
+
+**What the automatic test covers**
+
+- **Content:** all source text and images are present, and nothing is left over from the copied pages
+- **Page:** it loads without PHP errors, blocks are valid, there is one H1, and the header and footer match the site
+- **Links and images:** links work and images have alt text
+- **Details:** slug, SEO title and description, and fields that similar items have
+
+**Safeguards**
+
+- The build endpoint cannot publish, and it changes only unpublished drafts that it created.
+- Header, footer, menus, templates and global styles are never changed.
+- A check is reported as passed only if it ran and passed.
+
+**When it stops to ask you:** it cannot read the content, the site is live or unclear, the slug is already used, or the same problem remains after 3 fix rounds.
+
+**Classic editor sites** use the separate `post-creation` skill, so this exact cycle and the `check` endpoint do not apply to them.
 
 ## Known limits
 
