@@ -1,195 +1,161 @@
 # WordPress MCP Extended
 
-An extended copy of Automattic's [WordPress MCP](https://github.com/Automattic/wordpress-mcp) plugin (based on 0.2.5), plus the Claude skills that use it. Together they turn a Google Doc, Word file, ticket or web page into a tested WordPress **draft** built from sections the site already uses.
+Turn a document into a tested WordPress draft with Claude.
 
-## What is in this repository
+This repository has two parts that work together:
 
-| Path | What it is |
+- **The plugin** (`wordpress-mcp/`, version 0.2.5.1) connects Claude to your WordPress site. It is Automattic's [WordPress MCP](https://github.com/Automattic/wordpress-mcp) with extra endpoints for reading documents and for building and checking drafts.
+- **The skill** (`skills/page-post-creation-sdlc/`) tells Claude how to use the plugin, from reading the content to reporting the result.
+
+## Before you start
+
+- **It creates drafts only.** Nothing is published without your explicit yes.
+- **It reuses your site's design.** New pages are built from sections that already exist on your site, so the site needs some finished pages or posts to copy from. It does not design new layouts or write custom CSS.
+- **It keeps your wording.** It does not write missing content. Gaps such as a missing author, featured image or SEO description are listed in the report.
+- **Use a local or staging site first.** The skill stops and asks if the site looks live.
+- **Use a clean document.** Use real headings, and include the slug, author, tags and SEO text if you have them.
+- **Claude acts as the WordPress user you connect.** Setup needs an administrator, and a token created in the settings page has that administrator's rights, so keep it private.
+
+## Where it works
+
+| Page builder | Status |
 |---|---|
-| `wordpress-mcp/` | The WordPress plugin, version 0.2.5.1, ready to install (`vendor/` is included, without development packages) |
-| `wordpress-mcp/includes/extended/` | Everything added on top of Automattic's plugin |
-| `wordpress-mcp/Readme.md` | Automattic's original plugin documentation |
-| `skills/page-post-creation-sdlc/` | The current Claude skill, packaged as a Claude plugin |
-| `post-creation-skill.txt` | Description of the older `post-creation` skill, still used as a fallback |
+| Gutenberg, including ACF blocks | **Tested** with pages and blog posts, on desktop and mobile. Recommended. |
+| Elementor | Supported by the plugin, but **not tested yet**. Try it on a staging site first. |
+| Bricks, Beaver Builder, Breakdance, Oxygen, Divi, WPBakery | Detected only. The plugin cannot build drafts for these. |
+| Classic editor | Not supported by the build endpoint. |
 
-## Install the plugin
+**Works best for:** blog posts, news, case studies, and landing or service pages on a site that already has similar content.
 
-Requires WordPress 6.4+ and PHP 8.0+.
+**Not suited to:** new sites with no content, brand-new designs, or sites mainly built with an unsupported page builder.
 
-1. Copy the `wordpress-mcp` folder into `wp-content/plugins/`. If an older copy is there, replace the whole folder so that removed files do not stay behind.
-2. Activate **WordPress MCP** in the WordPress admin.
-3. In the plugin's settings, enable MCP and the REST API CRUD tools. The skill needs `run_api_function`, which is one of those tools.
-4. Connect your MCP client as described in `wordpress-mcp/Readme.md`. Keep tokens out of this repository.
+**Content it can read**
 
-Delete operations can stay switched off: the skill does not need them.
-
-## Install the skill
-
-`skills/page-post-creation-sdlc/` is a complete Claude plugin folder (`.claude-plugin/plugin.json` and `skills/`). Add it to Claude as a plugin, or copy the inner `skills/page-post-creation-sdlc` folder to `~/.claude/skills/` for Claude Code.
-
-Then give Claude a document link and the name of the connected site. The skill reads the content, matches it to existing sections, builds a draft, tests it and reports. It publishes only after an explicit yes.
-
-## Content endpoints
-
-Used by `page-post-creation-sdlc`. All are under `/wpmcp/v1/content/` and, except for the one-time upload link, need a signed-in user who can edit posts.
-
-| Route | Purpose |
+| Source | Notes |
 |---|---|
-| `GET start` | Site, environment, page builder, recent items, slug state and taxonomy terms |
-| `POST source` | Read a Google Doc, `.docx`, web page or HTML into numbered blocks |
-| `POST upload-link` | Create a one-time link, valid for 15 minutes, for sending a local file |
-| `GET sections` | List reusable sections and the pages that use them |
-| `GET section` | Show the editable fields of chosen sections |
-| `POST build` | Create a draft, or change one created by this endpoint |
-| `GET check` | Test a draft and return a pass/fail list and a 2-hour preview link |
+| Google Doc, or `.docx` on Google Drive | Set sharing to "Anyone with the link", or connect Google Drive to Claude |
+| Uploaded `.docx`, HTML or image (PNG, JPG, GIF, WebP) | SVG is not accepted |
+| Public web page | Must open without signing in |
+| PDF, Markdown, spreadsheet or pasted text | Claude converts it first |
+| Jira ticket | Needs the Atlassian connector in Claude |
 
-`build` supports Gutenberg (including ACF blocks) and Elementor, and cannot publish.
+## Set up
 
-`POST /wpmcp/v1/media/upload-base64` adds a single image to the Media Library from base64 data. SVG files are refused.
+### 1. Install the plugin
 
-### Known limits
+Requires WordPress 6.4+, PHP 8.0+ and the PHP `zip` extension.
 
-- `build` converts body HTML to blocks itself. Do not send ready-made block markup (`<!-- wp:... -->`) in `html`: content can be lost.
-- Tables are created with WordPress's "Fixed width table cells" setting on. Some themes stop such tables from wrapping; turn the setting off on the table block if columns are cut off.
-- `check` compares text exactly, so writer labels in a document such as `H2:` or `CTA:` are reported as missing text.
+1. Copy the `wordpress-mcp` folder to `wp-content/plugins/`. When updating, replace the whole folder.
+2. Activate **WordPress MCP** under **Plugins**. You do not need to run Composer.
 
----
+### 2. Turn on the settings
 
-## Endpoints used by the older `post-creation` skill
+Go to **Settings > MCP** and turn on:
 
-The `post-creation` skill relies on three bespoke WordPress REST routes under the `/custom/v1` namespace. They are part of this plugin: `post-template-profile` and `create-post-from-template` are in `includes/extended/post-templates.php`, and `direct-media-upload` is in `includes/extended/google-doc-images.php`. What follows describes how the skill calls and uses each one.
+- Enable MCP functionality
+- Enable REST API CRUD Tools
+- Enable Create Tools
+- Enable Update Tools
 
-All three sit behind the standard WordPress REST authentication used by the rest of the skill (no separate auth scheme is implied anywhere in the skill).
+Leave **Enable Delete Tools** off. The skill does not need it.
 
----
+### 3. Connect Claude
 
-## 1. `GET /custom/v1/post-template-profile`
+1. On the same settings page, open **Authentication Tokens**, choose how long the token should last and click **Generate New Token**. Copy it. When it expires, create a new one and update the config.
+2. Add the site to your Claude Desktop config file, `claude_desktop_config.json`:
 
-**Purpose:** Gives the skill a single, pre-digested summary of "how this site builds a post of this type," so it doesn't have to reverse-engineer the site's conventions from scratch on every run.
-
-**Called:** Once, during Step 0 (Capability Probe), before anything else happens.
-
-**Request:**
-```
-GET /custom/v1/post-template-profile?post_type={resolved_type}
-GET /custom/v1/post-template-profile?post_type={resolved_type}&reference_post_id={id}
-```
-- `post_type` — the post type resolved from the document's URL Path (e.g. `blog`).
-- `reference_post_id` (optional) — pins the profile to one specific existing post rather than whatever the endpoint would otherwise pick as its example.
-
-**Response (consumed fields):**
-- authoring mode (Elementor / Gutenberg / Classic HTML)
-- heading levels/roles used for section vs. sub-section headings
-- link domain and link attribute conventions
-- CTA structure (which component/widget the site's CTAs use)
-- FAQ structure (which component/widget the site's FAQs use)
-- categories
-- featured media convention
-- taxonomies applicable to the post type
-- the exact ACF conclusion field name (if the site stores conclusions in ACF)
-- relevant meta flags
-
-**Behavior implied by the skill:** this is effectively a "content model summary" endpoint — it appears to inspect an existing (or specified) post of the given type server-side and return a normalized description of its structure, so the skill can clone that structure faithfully rather than guessing. It's explicitly the *preferred* source of this information.
-
-**Failure mode:** if it returns 404 (not implemented for this site/post type), the skill falls back to manually probing `/wp/v2/types`, `/wp/v2/taxonomies`, a raw ACF sample from `/wp/v2/posts`, and a full fetch of a recent published post to derive the same information by hand (Steps 0a–0f). So this endpoint is a shortcut/optimization over that manual probe sequence, not a hard dependency.
-
----
-
-## 2. `POST /custom/v1/direct-media-upload`
-
-**Purpose:** Extracts and uploads the images embedded in a **Google Doc** directly into the WordPress media library, server-side — without the images ever passing through the model as base64 data.
-
-**Called:** Once during Step 4 (Extract and Upload Images), only when the source is a Google Doc and the document contains images.
-
-**Request:**
 ```json
-POST /custom/v1/direct-media-upload
 {
-  "google_doc_url": "https://docs.google.com/document/d/<id>/",
-  "_fields": "extracted_images,success"
-}
-```
-- The skill is explicit that this takes a `google_doc_url`, **not** a `files` upload payload.
-
-**Response (consumed fields):**
-- `extracted_images` — an array of uploaded images, each with:
-  - `attachment_id`
-  - `url`
-  - `filename`
-- `success`
-
-**Behavior implied by the skill:** the endpoint must, server-side, open the given Google Doc, pull out each embedded image, and create a WordPress media attachment for each one directly (bypassing `/wp/v2/media`), returning the resulting attachment IDs/URLs/filenames. The skill explicitly does **not** trust the array's order to reflect the document's image order — it re-matches each returned image back to its position in the document by **filename stem**, using the placement map it built in Step 1 from the document's `document.xml`. This implies the endpoint's own internal ordering isn't guaranteed to match reading order, so ordering fidelity is the caller's responsibility, not the endpoint's.
-
-**Failure modes documented by the skill:**
-- `missing_url` — retry the same call with `google_doc_url` explicitly set.
-- 404 — treated as "media bridge missing"; the skill reports the images as skipped rather than falling back to a different upload path.
-- If the endpoint's text export reports no images, the skill does not trust that at face value — it independently checks `document.xml` before concluding there are none.
-
----
-
-## 3. `POST /custom/v1/create-post-from-template`
-
-**Purpose:** The main "build the post" endpoint. It takes structured content (title, body, CTA, FAQs, taxonomy IDs, etc.) plus a reference post ID, and produces a new WordPress draft that reuses that reference post's exact structural wrapper (Elementor sections, Gutenberg prefix/wrapper/suffix blocks, or classic HTML conventions) around the new content.
-
-**Called:** Once during Step 6 (Create Draft) — this is the *preferred* path; native `/wp/v2/{rest_base}` POST is only used as a fallback.
-
-**Request:**
-```json
-POST /custom/v1/create-post-from-template
-{
-  "reference_post_id": 123,
-  "post_type": "post",
-  "title": "...",
-  "slug": "...",
-  "excerpt": "...",
-  "body_html": "...",
-  "cta": {
-    "heading": "...",
-    "text_html": "<p>...</p>",
-    "button_text": "...",
-    "button_url": "..."
-  },
-  "faqs": [{ "q": "...", "a": "..." }],
-  "categories": [1],
-  "featured_media": 123,
-  "heading_roles": { "section": "h3", "sub": "h4" },
-  "conclusion_html": "...",
-  "acf_conclusion_field": "...",
-  "meta": {},
-  "status": "draft",
-  "_fields": "id,slug,slug_collision,status,authoring_mode,heading_roles,components,edit_url,elementor_url,warnings"
+  "mcpServers": {
+    "wordpress-mcp": {
+      "command": "npx",
+      "args": ["-y", "@automattic/mcp-wordpress-remote@latest"],
+      "env": {
+        "WP_API_URL": "https://your-site.com/",
+        "JWT_TOKEN": "your-token"
+      }
+    }
+  }
 }
 ```
 
-**What it does, based on the fields it accepts and returns:**
-- Clones the reference post's structure — for Elementor this means the `_elementor_data` section/widget tree; for Gutenberg the prefix/wrapper/suffix block sequence; for classic sites, the heading/link/table conventions — and drops the supplied `body_html` into the article-content slot of that structure.
-- Renders the CTA into whatever component the reference post actually uses for CTAs (a section/widget for Elementor, a specific block for Gutenberg), using the `cta` object's heading/body/button fields.
-- Renders `faqs` into the reference post's FAQ component (an accordion for Elementor, the equivalent block for Gutenberg).
-- Assigns `categories` and `featured_media` directly.
-- Applies `heading_roles` to normalize section/sub-section heading levels to match the reference post's dialect.
-- Places the conclusion either in the body (as part of `body_html`) or in the ACF field named by `acf_conclusion_field`, per whichever convention the reference post follows.
-- Writes any `meta` (SEO fields) supplied.
-- Always creates the post with `status: "draft"` — the skill never allows this endpoint to publish.
-- Reports back `slug_collision`, `authoring_mode`, `components` (which CTA/FAQ/etc. components it actually used), and `warnings` — implying the endpoint does its own internal validation/decision-making about how to fit the content into the reference structure, and surfaces uncertainty through `warnings` rather than failing silently.
+3. Restart Claude. For more than one site, add one entry per site with a clear name.
 
-**Critical caveat the skill enforces:** the endpoint's own response is **not trusted** as proof of success. After calling it, the skill always re-fetches the saved post (`GET {rest_base}/{id}?context=edit&_fields=content`) and independently verifies:
-- the block markup is genuinely structured Gutenberg (not plain/unwrapped HTML mislabeled as Gutenberg),
-- the reference post's prefix/wrapper/suffix blocks and any required ACF blocks are actually present,
-- `block_version` reflects the structured version,
-- taxonomies reported as "inherited from reference post" were actually saved — a message alone is not accepted as proof.
+This needs Node.js. An administrator's WordPress application password also works: use `WP_API_USERNAME` and `WP_API_PASSWORD` instead of `JWT_TOKEN`. Never commit tokens or passwords to this repository.
 
-This implies the endpoint can occasionally report a successful structured result while actually saving degraded plain-HTML content or incomplete taxonomy assignments — which is why the skill treats every call to it as "propose," with the follow-up GET as "confirm."
+### 4. Install the skill
 
-**Failure/fallback path:** if this endpoint 404s or otherwise isn't usable, the skill falls back to native REST — `POST {rest_base}` for the base post, followed by a `POST {rest_base}/{id}` meta update carrying `_elementor_data` for Elementor sites — rebuilding by hand what this endpoint would otherwise have done in one call.
+Add `skills/page-post-creation-sdlc/` to Claude as a plugin. For Claude Code, you can instead copy the inner `skills/page-post-creation-sdlc/skills/page-post-creation-sdlc/` folder to `~/.claude/skills/`.
 
----
+## Use it
 
-## Summary
+Give Claude the content and the site name:
 
-| Endpoint | Method | Role | Hard dependency? |
-|---|---|---|---|
-| `/custom/v1/post-template-profile` | GET | Summarizes the site's post structure/conventions | No — manual probe fallback exists |
-| `/custom/v1/direct-media-upload` | POST | Extracts & uploads Google Doc images server-side | No documented fallback — treated as skip-and-report on failure |
-| `/custom/v1/create-post-from-template` | POST | Builds the draft in the site's native structure | No — native REST + manual Elementor meta fallback exists |
+> Create a page from this document on my staging site: https://docs.google.com/document/d/...
 
-All three exist to save the skill from re-deriving the site's exact authoring conventions and image-handling by hand on every run — but for all three, the skill independently re-verifies the result rather than trusting the endpoint's own success response.
+You can also say what type it is, which slug to use, or which existing page to match.
+
+## How the skill works
+
+1. **Read.** Turns the document into numbered blocks and adds its images to the Media Library.
+2. **Plan.** Checks the site, page builder and slug, then matches each part of the document to an existing section.
+3. **Build.** Copies those sections and fills them with the document's exact text.
+4. **Test and fix.** Checks text, links, images, headings, PHP errors and SEO fields, then looks at the page on desktop and mobile. Repeats up to 3 times.
+5. **Report.** Gives you the edit and preview links, what was matched and fixed, and what still needs a person.
+6. **Publish.** Only if you say yes.
+
+It stops to ask you only when it cannot read the content, the site is live or unclear, the slug is already used, or a problem remains after 3 rounds.
+
+## Known limits
+
+- **Table columns cut off:** some themes stop tables from wrapping. Turn off "Fixed width table cells" on the table block.
+- **"Source text missing" for labels:** the check compares text exactly, so writer labels such as `H2:` or `CTA:` are reported even when the real text is on the page.
+- **Local sites:** Claude's browser may block a self-signed certificate. Trust the certificate to allow the desktop and mobile check.
+- **Time limits:** preview links last 2 hours, upload links 15 minutes, and document data one week.
+
+## Technical reference
+
+### Content endpoints
+
+Base: `/wp-json/wpmcp/v1/content`. The user must be able to edit posts.
+
+| Method and route | Main parameters | Purpose |
+|---|---|---|
+| `GET /start` | `post_type`, `slug` | Site, environment, page builder, recent items, slug state, taxonomy terms |
+| `POST /source` | `url` or `html`, `images` | Read content into numbered blocks; returns `source_id` |
+| `POST /upload-link` | none | Create a one-time link for sending a local file |
+| `POST /upload/{token}` | multipart `file` | Receive that file. The token replaces sign-in and works once |
+| `GET /sections` | `post_type`, `search`, `limit` | List reusable sections and where they are used |
+| `GET /section` | `ids`, such as `653:2,10394:4` | Show the editable fields of sections |
+| `POST /build` | `post_type`, `title`, `slug`, `source_id`, `sections` | Create a draft. Send `post_id` with `replace` or `remove` to change one |
+| `GET /check` | `post_id` | Pass/fail list and preview link |
+
+- `build` changes only unpublished drafts that it created.
+- `{{src:5}}` or `{{src:5-7}}` inserts the exact text of those source blocks.
+- Do not send block markup (`<!-- wp:... -->`) in a section's `html`. Content can be lost. Send plain HTML or use `source_blocks`.
+- SEO fields are supported for Yoast SEO and Rank Math.
+
+The full `build` format is in [SKILL.md](skills/page-post-creation-sdlc/skills/page-post-creation-sdlc/SKILL.md).
+
+### Media and template endpoints
+
+Base: `/wp-json`.
+
+| Method and route | Main parameters | Purpose |
+|---|---|---|
+| `POST /wpmcp/v1/media/upload-base64` | `filename`, `file_data`, `title`, `alt_text`, `caption`, `post_id` | Upload one image as base64, up to about 15 MB. SVG is refused |
+| `POST /custom/v1/direct-media-upload` | `google_doc_url` | Import the images from a Google Doc, converting JPG and PNG to WebP |
+| `GET /custom/v1/post-template-profile` | `post_type`, `reference_post_id` | Describe how existing posts of a type are built |
+| `POST /custom/v1/create-post-from-template` | See `includes/extended/post-templates.php` | Create a draft modelled on an existing post |
+
+### Files
+
+| Path | Contents |
+|---|---|
+| `wordpress-mcp/includes/extended/` | All code added to Automattic's plugin |
+| `wordpress-mcp/Readme.md` and `wordpress-mcp/docs/` | Automattic's original documentation |
+| `skills/page-post-creation-sdlc/` | The skill |
+
+## License
+
+The plugin is GPL-2.0-or-later, by Automattic, with additions in `includes/extended/`.
