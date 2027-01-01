@@ -1,6 +1,63 @@
-# Custom REST Endpoints — MCP Wordpress Extension for post creation
+# WordPress MCP Extended
 
-The `post-creation` skill relies on three bespoke WordPress REST routes under the `/custom/v1` namespace. These are not stock WordPress or plugin endpoints — they were purpose-built for this AI-driven draft-creation workflow (the site's registered plugin list has no dedicated public plugin for them, so they most likely live in a small custom/mu-plugin on the site). WordPress's own route introspection doesn't expose field-level schemas for them, so what follows is reconstructed from how the skill actually calls and consumes each one.
+An extended copy of Automattic's [WordPress MCP](https://github.com/Automattic/wordpress-mcp) plugin (based on 0.2.5), plus the Claude skills that use it. Together they turn a Google Doc, Word file, ticket or web page into a tested WordPress **draft** built from sections the site already uses.
+
+## What is in this repository
+
+| Path | What it is |
+|---|---|
+| `wordpress-mcp/` | The WordPress plugin, version 0.2.5.1, ready to install (`vendor/` is included, without development packages) |
+| `wordpress-mcp/includes/extended/` | Everything added on top of Automattic's plugin |
+| `wordpress-mcp/Readme.md` | Automattic's original plugin documentation |
+| `skills/page-post-creation-sdlc/` | The current Claude skill, packaged as a Claude plugin |
+| `post-creation-skill.txt` | Description of the older `post-creation` skill, still used as a fallback |
+
+## Install the plugin
+
+Requires WordPress 6.4+ and PHP 8.0+.
+
+1. Copy the `wordpress-mcp` folder into `wp-content/plugins/`. If an older copy is there, replace the whole folder so that removed files do not stay behind.
+2. Activate **WordPress MCP** in the WordPress admin.
+3. In the plugin's settings, enable MCP and the REST API CRUD tools. The skill needs `run_api_function`, which is one of those tools.
+4. Connect your MCP client as described in `wordpress-mcp/Readme.md`. Keep tokens out of this repository.
+
+Delete operations can stay switched off: the skill does not need them.
+
+## Install the skill
+
+`skills/page-post-creation-sdlc/` is a complete Claude plugin folder (`.claude-plugin/plugin.json` and `skills/`). Add it to Claude as a plugin, or copy the inner `skills/page-post-creation-sdlc` folder to `~/.claude/skills/` for Claude Code.
+
+Then give Claude a document link and the name of the connected site. The skill reads the content, matches it to existing sections, builds a draft, tests it and reports. It publishes only after an explicit yes.
+
+## Content endpoints
+
+Used by `page-post-creation-sdlc`. All are under `/wpmcp/v1/content/` and, except for the one-time upload link, need a signed-in user who can edit posts.
+
+| Route | Purpose |
+|---|---|
+| `GET start` | Site, environment, page builder, recent items, slug state and taxonomy terms |
+| `POST source` | Read a Google Doc, `.docx`, web page or HTML into numbered blocks |
+| `POST upload-link` | Create a one-time link, valid for 15 minutes, for sending a local file |
+| `GET sections` | List reusable sections and the pages that use them |
+| `GET section` | Show the editable fields of chosen sections |
+| `POST build` | Create a draft, or change one created by this endpoint |
+| `GET check` | Test a draft and return a pass/fail list and a 2-hour preview link |
+
+`build` supports Gutenberg (including ACF blocks) and Elementor, and cannot publish.
+
+`POST /wpmcp/v1/media/upload-base64` adds a single image to the Media Library from base64 data. SVG files are refused.
+
+### Known limits
+
+- `build` converts body HTML to blocks itself. Do not send ready-made block markup (`<!-- wp:... -->`) in `html`: content can be lost.
+- Tables are created with WordPress's "Fixed width table cells" setting on. Some themes stop such tables from wrapping; turn the setting off on the table block if columns are cut off.
+- `check` compares text exactly, so writer labels in a document such as `H2:` or `CTA:` are reported as missing text.
+
+---
+
+## Endpoints used by the older `post-creation` skill
+
+The `post-creation` skill relies on three bespoke WordPress REST routes under the `/custom/v1` namespace. They are part of this plugin: `post-template-profile` and `create-post-from-template` are in `includes/extended/post-templates.php`, and `direct-media-upload` is in `includes/extended/google-doc-images.php`. What follows describes how the skill calls and uses each one.
 
 All three sit behind the standard WordPress REST authentication used by the rest of the skill (no separate auth scheme is implied anywhere in the skill).
 

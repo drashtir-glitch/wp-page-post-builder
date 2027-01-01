@@ -126,54 +126,7 @@ class McpRestApiCrud {
 				),
 			)
 		);
-
-		//create new tool same as run_api_function but only use /wp/v2/media endpoint and accept base64encoded data.
-		new RegisterMcpTool(
-			array(
-				'name'                => 'upload_media',
-				'description'         => 'Upload a media file to the WordPress REST API. For document processing flows, pass the Google Docs URL in google_doc_url (preferred) or in files.',
-				'type'                => 'action',
-				'inputSchema'         => array(
-					'type'       => 'object',
-					'properties' => array(
-						'route'          => array(
-							'type'        => 'string',
-							'description' => 'The REST API route for media upload (e.g., "/wp/v2/media")',
-						),
-						'method'         => array(
-							'type'        => 'string',
-							'enum'        => array( 'POST' ),
-							'description' => 'The HTTP method to use for media upload',
-						),
-						'data'           => array(
-							'type'        => 'object',
-							'description' => 'For POST requests: request body payload. Supports standard media upload fields and a google_doc_url property for document processing.',
-						),
-						'google_doc_url' => array(
-							'type'        => 'string',
-							'description' => 'Preferred Google Docs URL to download and process.',
-						),
-						'files'          => array(
-							'type'        => 'string',
-							'description' => 'Alias for google_doc_url. Accepts a direct URL string or a simple file object.',
-						),
-					),
-					'required'   => array( 'route', 'method' ),
-				),
-				'callback'            => array( $this, 'handle_tool_run_request_2' ),
-				'permission_callback' => '__return_true',
-				'annotations'         => array(
-					'title'           => 'Upload Media',
-					'readOnlyHint'    => false,
-					'destructiveHint' => true,
-					'idempotentHint'  => false,
-					'openWorldHint'   => false,
-				),
-			)
-		);
-
 	}
-
 
 	/**
 	 * Handle a REST API request.
@@ -256,229 +209,6 @@ class McpRestApiCrud {
 		return $response->get_data();
 	}
 
-	// new extended function to process files
-	public function handle_tool_run_request_2( array $data ): array {	
-
-		$route  = $data['route'];
-		$method = strtoupper( $data['method'] );
-		$body   = $data['data'] ?? array();
-		$files  = $data['files'] ?? '';
-
-		// Parse query parameters from route.
-		$parsed_route = $route;
-		$query_params = array();
-
-		if ( strpos( $route, '?' ) !== false ) {
-			list( $parsed_route, $query_string ) = explode( '?', $route, 2 );
-			parse_str( $query_string, $query_params );
-		}
-
-		if ( 'GET' === $method && ! empty( $body ) ) {
-			$query_params = array_merge( $query_params, $body );
-		}
-
-		// Permission settings.
-		$settings = get_option( 'wordpress_mcp_settings', array() );
-
-		switch ( $method ) {
-			case 'DELETE':
-				if ( empty( $settings['enable_delete_tools'] ) ) {
-					return array(
-						'error' => 'Delete operations are disabled.',
-						'code'  => 'operation_disabled',
-					);
-				}
-				break;
-
-			case 'POST':
-				if ( empty( $settings['enable_create_tools'] ) ) {
-					return array(
-						'error' => 'Create operations are disabled.',
-						'code'  => 'operation_disabled',
-					);
-				}
-				break;
-
-			case 'PUT':
-			case 'PATCH':
-				if ( empty( $settings['enable_update_tools'] ) ) {
-					return array(
-						'error' => 'Update operations are disabled.',
-						'code'  => 'operation_disabled',
-					);
-				}
-				break;
-		}
-
-		/**
-		 * ----------------------------------------------------
-		 * FILE UPLOAD MODE (multipart/form-data)
-		 * ----------------------------------------------------
-		 * 
-		 */
-		// if ( ! empty( $files ) ) {
-
-		// 	$url = rest_url( ltrim( $parsed_route, '/' ) );
-
-		// 	if ( ! empty( $query_params ) ) {
-		// 		$url = add_query_arg( $query_params, $url );
-		// 	}
-
-		// 	$curl_files = array();
-		// 	$temp_path  = '';
-
-		// 	$remote_url = is_array( $files ) ? ( $files['file'] ?? '' ) : $files;
-		// 	if ( ! is_string( $remote_url ) || '' === trim( $remote_url ) ) {
-		// 		return array(
-		// 			'error' => 'No valid remote file URL was provided.',
-		// 			'code'  => 'file_not_found',
-		// 		);
-		// 	}
-
-		// 	if ( preg_match( '#^https?://#i', $remote_url ) ) {
-		// 		$file_contents = @file_get_contents( $remote_url );
-		// 		if ( false === $file_contents ) {
-		// 			return array(
-		// 				'error' => 'Failed to download document from URL.',
-		// 				'code'  => 'file_not_found',
-		// 			);
-		// 		}
-
-		// 		$temp_dir  = sys_get_temp_dir();
-		// 		$file_name = basename( parse_url( $remote_url, PHP_URL_PATH ) ) ?: 'document.docx';
-		// 		$temp_path = $temp_dir . '/' . uniqid( 'mcp_doc_', true ) . '_' . $file_name;
-
-		// 		if ( false === file_put_contents( $temp_path, $file_contents ) ) {
-		// 			return array(
-		// 				'error' => 'Failed to write downloaded document to a temporary file.',
-		// 				'code'  => 'file_not_found',
-		// 			);
-		// 		}
-
-		// 		$mime = mime_content_type( $temp_path );
-		// 		$curl_files = array(
-		// 			'file' => curl_file_create(
-		// 				$temp_path,
-		// 				$mime ?: 'application/octet-stream',
-		// 				$file_name
-		// 			),
-		// 		);
-
-		// 	} elseif ( file_exists( $remote_url ) ) {
-		// 		$mime = wp_check_filetype( $remote_url )['type'];
-		// 		$curl_files = array(
-		// 			'file' => curl_file_create(
-		// 				$remote_url,
-		// 				$mime ?: 'application/octet-stream',
-		// 				basename( $remote_url )
-		// 			),
-		// 		);
-		// 	} else {
-		// 		return array(
-		// 			'error' => 'File path or URL was not readable.',
-		// 			'code'  => 'file_not_found',
-		// 		);
-		// 	}
-
-		// 	$post_fields = array_merge( $body, $curl_files );
-
-		// 	$ch = curl_init();
-
-		// 	$headers = array();
-		// 	if ( ! empty( $_SERVER['HTTP_AUTHORIZATION'] ) ) {
-		// 		$headers[] = 'Authorization: ' . $_SERVER['HTTP_AUTHORIZATION'];
-		// 	}
-
-		// 	curl_setopt_array(
-		// 		$ch,
-		// 		array(
-		// 			CURLOPT_URL            => $url,
-		// 			CURLOPT_POST           => true,
-		// 			CURLOPT_RETURNTRANSFER => true,
-		// 			CURLOPT_POSTFIELDS     => $post_fields,
-		// 			CURLOPT_HTTPHEADER     => $headers,
-		// 		)
-		// 	);
-
-		// 	$response = curl_exec( $ch );
-
-		// 	if ( curl_errno( $ch ) ) {
-		// 		return array(
-		// 			'error' => curl_error( $ch ),
-		// 			'code'  => 'curl_error',
-		// 		);
-		// 	}
-
-		// 	curl_close( $ch );
-
-		// 	return json_decode( $response, true );
-		// }
-		$file = '';
-		if ( ! empty( $files ) ) {
-			if ( is_string( $files ) ) {
-				$file = $files;
-			} elseif ( is_array( $files ) ) {
-				$file = $files['file'] ?? $files['url'] ?? $files['google_doc_url'] ?? '';
-				if ( ! is_string( $file ) && isset( $files[0] ) ) {
-					$file = $files[0];
-				}
-			}
-		}
-
-		if ( '' === $file ) {
-			if ( isset( $data['google_doc_url'] ) && is_string( $data['google_doc_url'] ) ) {
-				$file = $data['google_doc_url'];
-			} elseif ( isset( $data['file'] ) && is_string( $data['file'] ) ) {
-				$file = $data['file'];
-			} elseif ( isset( $data['url'] ) && is_string( $data['url'] ) ) {
-				$file = $data['url'];
-			} elseif ( isset( $body['google_doc_url'] ) && is_string( $body['google_doc_url'] ) ) {
-				$file = $body['google_doc_url'];
-			} elseif ( isset( $body['file'] ) && is_string( $body['file'] ) ) {
-				$file = $body['file'];
-			} elseif ( isset( $body['url'] ) && is_string( $body['url'] ) ) {
-				$file = $body['url'];
-			}
-		}
-
-		if ( '' === $file || ! is_string( $file ) ) {
-			return array(
-				'error' => 'Invalid file value.',
-				'code'  => 'invalid_file',
-			);
-		}
-
-		$body['google_doc_url'] = $file;
-
-		/**
-		 * ----------------------------------------------------
-		 * NORMAL JSON REQUEST (existing behaviour)
-		 * ----------------------------------------------------
-		 */
-
-		$rest_request = new WP_REST_Request(
-			$method,
-			$parsed_route
-		);
-
-		if ( in_array( $method, array( 'GET', 'DELETE' ), true ) ) {
-
-			if ( ! empty( $query_params ) ) {
-				$rest_request->set_query_params( $query_params );
-			}
-
-		} else {
-
-			if ( ! empty( $body ) ) {
-				$rest_request->set_body_params( $body );
-			}
-		}
-		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
-		$response = rest_do_request( $rest_request );
-
-		return $response->get_data();
-	}
-
 	/**
 	 * Get all routes and methods from the WordPress REST API.
 	 *
@@ -527,16 +257,16 @@ class McpRestApiCrud {
 	 */
 	public function get_tool_details( array $data ): array {
 		$route  = $data['route'];
-		$method = $data['method'];
-
+		$method = strtoupper( $data['method'] );
 		$routes = rest_get_server()->get_routes();
-		foreach ( $routes as $route => $methods ) {
-			foreach ( $methods as $method => $args ) {
-				if ( $route === $route && $method === $method ) {
-					return $args;
-				}
+
+		foreach ( $routes[ $route ] ?? array() as $handler ) {
+			if ( ! empty( $handler['methods'][ $method ] ) ) {
+				unset( $handler['callback'], $handler['permission_callback'] );
+				return $handler;
 			}
 		}
-		return array();
+
+		return array( 'error' => 'No endpoint matches that route and method.' );
 	}
 }
