@@ -8,7 +8,8 @@
  * POST /wpmcp/v1/content/build     Create a draft, or change one created here.
  * GET  /wpmcp/v1/content/check     Test a draft and return a pass/fail list plus a preview link.
  *
- * Supports Gutenberg (including ACF blocks) and Elementor. Nothing here can publish.
+ * Supports Gutenberg (including ACF blocks), Elementor, and plain HTML for the classic editor.
+ * Nothing here can publish.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -202,11 +203,14 @@ function wpmcp_cb_start( WP_REST_Request $request ) {
 		);
 	}
 	$settings = get_option( 'wordpress_mcp_settings', array() );
+	$builders = array_unique( array_map( function ( $p ) { return wpmcp_cb_builder( $p->ID ); }, $recent ) );
 	return array(
 		'site'        => array( 'url' => home_url( '/' ), 'environment' => wp_get_environment_type(), 'hidden_from_search' => ! get_option( 'blog_public' ) ),
 		'post_type'   => $type,
 		'can_create'  => current_user_can( $object->cap->create_posts ) && ! empty( $settings['enable_create_tools'] ),
 		'post_types'  => array_values( get_post_types( array( 'public' => true, 'show_in_rest' => true ) ) ),
+		// "classic": nothing published here has blocks or a page builder, so there is no layout to copy.
+		'structure'   => array_diff( $builders, array( 'classic' ) ) ? 'sections' : 'classic',
 		'recent'      => array_map( function ( $p ) {
 			return array(
 				'id'       => $p->ID,
@@ -540,6 +544,20 @@ function wpmcp_cb_inner_blocks( $html ) {
 	return array_values( array_filter( parse_blocks( $out ), function ( $b ) { return null !== $b['blockName']; } ) );
 }
 
+/** Plain HTML for the classic editor: the source as it is, with images marked the way WordPress marks them. */
+function wpmcp_cb_classic_html( $html ) {
+	$dom = wpmcp_cb_dom( $html );
+	foreach ( $dom->getElementsByTagName( 'img' ) as $img ) {
+		$media = (int) $img->getAttribute( 'data-id' );
+		if ( $media ) {
+			$img->setAttribute( 'class', "alignnone size-full wp-image-$media" );
+			$img->removeAttribute( 'data-id' );
+		}
+	}
+	$body = $dom->getElementsByTagName( 'body' )->item( 0 );
+	return $body ? trim( lyt_pft_inner_html( $body ) ) : '';
+}
+
 /**
  * Make one new section from a client spec:
  *   { from: "653:2", set: { field: value }, keep: true }
@@ -556,7 +574,13 @@ function wpmcp_cb_make_section( $spec, $label, $ctx ) {
 	}
 
 	$made = array();
-	if ( empty( $spec['from'] ) ) {
+	if ( $ctx->classic ) {
+		if ( ! empty( $spec['from'] ) || ! $html ) {
+			$ctx->problems[] = 'classic format takes only "source_blocks" or "html".';
+		} else {
+			$made[] = array( 'kind' => 'classic', 'node' => wpmcp_cb_classic_html( $html ) );
+		}
+	} elseif ( empty( $spec['from'] ) ) {
 		if ( ! $html ) {
 			$ctx->problems[] = 'needs "from", "html" or "source_blocks".';
 		} else {
@@ -643,13 +667,14 @@ function wpmcp_cb_make_section( $spec, $label, $ctx ) {
 /**
  * Create a draft from "sections", or with "post_id" change a draft made here:
  * "sections" rebuilds it, "replace": { index: spec } swaps single sections, "remove": [index].
+ * "format": "classic" saves plain HTML, for sites with no blocks or page builder to copy from.
  */
 function wpmcp_cb_build( WP_REST_Request $request ) {
 	$b   = $request->get_json_params();
 	$b   = is_array( $b ) && $b ? $b : $request->get_params();
 	$id  = (int) ( $b['post_id'] ?? 0 );
 	$log = array();
-	$ctx = (object) array( 'source' => null, 'problems' => array(), 'leftover' => array(), 'available' => array(), 'self' => $id, 'before' => array() );
+	$ctx = (object) array( 'source' => null, 'problems' => array(), 'leftover' => array(), 'available' => array(), 'self' => $id, 'before' => array(), 'classic' => false );
 
 	if ( $id ) {
 		$old = get_post_meta( $id, WPMCP_CB_META, true );
@@ -668,7 +693,14 @@ function wpmcp_cb_build( WP_REST_Request $request ) {
 		}
 	}
 
-	$ctx->before = $old['leftover'] ?? array();
+	$ctx->before  = $old['leftover'] ?? array();
+	$ctx->classic = 'classic' === ( $b['format'] ?? $old['format'] ?? '' );
+	if ( $id && $ctx->classic !== ( 'classic' === ( $old['format'] ?? '' ) ) ) {
+		return new WP_Error( 'format_fixed', 'The format of an existing draft cannot be changed. Create a new draft.', array( 'status' => 400 ) );
+	}
+	if ( $ctx->classic && ( ! empty( $b['replace'] ) || ! empty( $b['remove'] ) ) ) {
+		return new WP_Error( 'no_sections', 'A classic draft has no separate sections. Send all of "sections" again.', array( 'status' => 400 ) );
+	}
 	$source_id   = (string) ( $b['source_id'] ?? $old['source_id'] ?? '' );
 	if ( $source_id ) {
 		$ctx->source = wpmcp_cb_get_source( $source_id );
@@ -746,7 +778,7 @@ function wpmcp_cb_build( WP_REST_Request $request ) {
 		$nodes = array_column( $sections, 'node' );
 		$post['post_content'] = $elementor
 			? implode( "\n", array_map( function ( $s ) { return implode( "\n", array_map( function ( $v ) { return in_array( $v['type'], array( 'text', 'html' ), true ) ? wpautop( $v['value'] ) : ''; }, wpmcp_cb_slots( $s ) ) ); }, $sections ) )
-			: implode( "\n\n", array_map( 'serialize_block', $nodes ) );
+			: implode( "\n\n", $ctx->classic ? $nodes : array_map( 'serialize_block', $nodes ) );
 	}
 	$saved = $id ? wp_update_post( wp_slash( $post ), true ) : wp_insert_post( wp_slash( $post ), true );
 	if ( is_wp_error( $saved ) ) {
@@ -844,6 +876,7 @@ function wpmcp_cb_build( WP_REST_Request $request ) {
 		'source_id' => $source_id,
 		'ignore'    => array_map( 'strval', (array) ( $b['ignore_source_blocks'] ?? $old['ignore'] ?? array() ) ),
 		'slug'      => $slug ? $slug : ( $old['slug'] ?? '' ),
+		'format'    => $ctx->classic ? 'classic' : '',
 		'reference' => $ref ? $ref : ( $old['reference'] ?? 0 ),
 		'leftover'  => null === $sections ? ( $old['leftover'] ?? array() ) : $ctx->leftover,
 	) ) );
@@ -946,10 +979,15 @@ function wpmcp_cb_check( WP_REST_Request $request ) {
 		};
 		$walk( parse_blocks( $post->post_content ) );
 	}
-	$add( 'Layout blocks are valid', ! $bad && 'classic' !== $builder, $bad ? $bad : 'Saved as plain HTML, not blocks.' );
+	$classic = 'classic' === ( $build['format'] ?? '' );
+	if ( $classic ) {
+		$add( 'Saved as plain HTML for the classic editor', 'classic' === $builder && '' !== trim( $post->post_content ), $builder );
+	} else {
+		$add( 'Layout blocks are valid', ! $bad && 'classic' !== $builder, $bad ? $bad : 'Saved as plain HTML, not blocks.' );
+	}
 	$recent = $build['reference'] ? $build['reference'] : ( get_posts( array( 'post_type' => $post->post_type, 'post_status' => 'publish', 'numberposts' => 1, 'fields' => 'ids' ) )[0] ?? 0 );
 	if ( $recent ) {
-		$add( 'Same builder as the reference', wpmcp_cb_builder( $recent ) === $builder, array( 'draft' => $builder, 'reference' => wpmcp_cb_builder( $recent ) ) );
+		$add( 'Same builder as the reference', wpmcp_cb_builder( $recent ) === $builder, array( 'draft' => $builder, 'reference' => wpmcp_cb_builder( $recent ) ), $classic ? 'warn' : 'fail' );
 	}
 
 	// The real page, as a visitor would get it.

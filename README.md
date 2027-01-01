@@ -10,7 +10,7 @@ Give Claude the content, and it:
 - **Fits the layout to the content**, for example by adding or removing cards to match the number of items.
 - **Tests the result** and gives you an unpublished draft to review.
 
-If no existing block is a close match, it uses the nearest one and tells you in the report.
+If no existing block is a close match, it uses the nearest one and tells you in the report. If the site has no page builder, blocks or reference item to copy, it adds the content as plain text for the classic editor.
 
 This repository has two parts that work together:
 
@@ -35,12 +35,14 @@ This repository has two parts that work together:
 | Bricks, Beaver Builder, Breakdance, Oxygen, Divi, WPBakery | Detected only. The plugin cannot build drafts for these. |
 | Classic editor (no blocks or page builder) | **Tested.** The content is saved as plain HTML: headings, paragraphs, lists and links, styled by your theme. See below. |
 
-**How the format is chosen:** the plugin looks at the item used as the reference, or the newest published item of that type. If it uses Elementor or blocks, the draft does too. If it uses neither, or there is nothing published yet, the draft is plain HTML.
+**How the format is chosen:** the plugin looks at the five newest published items of that type. If any use blocks or a page builder, Claude copies that structure. If none do, or nothing is published yet, it uses the classic editor format. For pages, it also looks for reusable sections across the site's other pages first.
 
-**Classic editor drafts** are made by the `create-post-from-template` endpoint, and there are no sections to copy. Two things to know:
+**Classic editor drafts**
 
-- `page-post-creation-sdlc` hands these sites to a separate skill, `post-creation`, which is not in this repository. Install it too if your site uses the classic editor.
-- If you give no featured image or categories, they are copied from the reference item. Check them before publishing.
+- The content goes in as it is: headings, paragraphs, lists, tables, links and images, in the document's order.
+- Instructions in the document about the page or post, such as "use a hero banner" or "put this in three columns", are neither followed nor pasted. They are listed in the report.
+- The title, slug, SEO text, tags and author from the document are still used in their own fields.
+- The draft goes through the same tests as any other.
 
 **Works best for:** blog posts, news, case studies, and landing or service pages on a site that already has similar content.
 
@@ -151,7 +153,7 @@ flowchart LR
 
 **When it stops to ask you:** it cannot read the content, the site is live or unclear, the slug is already used, or the same problem remains after 3 fix rounds.
 
-**Classic editor sites** use the separate `post-creation` skill, so this exact cycle and the `check` endpoint do not apply to them.
+**Classic editor sites** follow the same cycle. Planning has no sections to match, and a fix resends the whole content instead of one section.
 
 ## Known limits
 
@@ -169,16 +171,16 @@ Base: `/wp-json/wpmcp/v1/content`. The user must be able to edit posts.
 
 | Method and route | Main parameters | Purpose |
 |---|---|---|
-| `GET /start` | `post_type`, `slug` | Site, environment, page builder, recent items, slug state, taxonomy terms |
+| `GET /start` | `post_type`, `slug` | Site, environment, `structure` (`sections` or `classic`), page builder, recent items, slug state, taxonomy terms |
 | `POST /source` | `url` or `html`, `images` | Read content into numbered blocks; returns `source_id` |
 | `POST /upload-link` | none | Create a one-time link for sending a local file |
 | `POST /upload/{token}` | multipart `file` | Receive that file. The token replaces sign-in and works once |
 | `GET /sections` | `post_type`, `search`, `limit` | List reusable sections and where they are used |
 | `GET /section` | `ids`, such as `653:2,10394:4` | Show the editable fields of sections |
-| `POST /build` | `post_type`, `title`, `slug`, `source_id`, `sections` | Create a draft. Send `post_id` with `replace` or `remove` to change one |
+| `POST /build` | `post_type`, `title`, `slug`, `source_id`, `sections`, `format` | Create a draft. Send `post_id` with `replace` or `remove` to change one |
 | `GET /check` | `post_id` | Pass/fail list and preview link |
 
-- `build` changes only unpublished drafts that it created. It writes Gutenberg or Elementor content, never classic HTML.
+- `build` changes only unpublished drafts that it created. It writes Gutenberg or Elementor content, or plain HTML with `"format": "classic"`. The format of a draft cannot be changed later.
 - `{{src:5}}` or `{{src:5-7}}` inserts the exact text of those source blocks.
 - Do not send block markup (`<!-- wp:... -->`) in a section's `html`. Content can be lost. Send plain HTML or use `source_blocks`.
 - SEO fields are supported for Yoast SEO and Rank Math.

@@ -1,6 +1,6 @@
 ---
 name: page-post-creation-sdlc
-description: Use whenever the user gives page, post or blog content to put on a WordPress site, as an uploaded document, a Google Doc or Drive link, a Jira ticket that links or attaches content, or any readable web link. Runs the whole cycle alone - reads the content, matches it to the site's existing sections and page builder, builds a draft, tests and fixes it, and reports.
+description: Use whenever the user gives page, post or blog content to put on a WordPress site, as an uploaded document, a Google Doc or Drive link, a Jira ticket that links or attaches content, or any readable web link. Runs the whole cycle alone - reads the content, matches it to the site's existing sections and page builder (or adds it as plain classic editor content when there is no layout to copy), builds a draft, tests and fixes it, and reports.
 ---
 
 # Page and Post Creation SDLC
@@ -27,7 +27,7 @@ Use the WordPress connection's `run_api_function` for every route below, with `d
 
 | Route | Use |
 |---|---|
-| `GET start` | `post_type`, `slug`: site, environment, builder and sections of recent items, slug state, terms |
+| `GET start` | `post_type`, `slug`: site, environment, `structure` (`sections` or `classic`), builder and sections of recent items, slug state, terms |
 | `POST source` | `url` or `html`: content as numbered blocks, images added to the Media Library |
 | `POST upload-link` | One-time link (15 minutes) for sending a local docx, html or image with `curl -F "file=@..."` |
 | `GET sections` | `post_type` (comma list), `search`: reusable sections with examples |
@@ -62,7 +62,9 @@ Call `start` with the type and slug. Type: what the document or ticket says, els
 
 - `slug.free` false and `built_here` true: update that draft with `post_id`. False and not yours: ask.
 - `environment` is `production` or the address looks live: stop and ask.
-- `builder` is `gutenberg` or `elementor`: continue. For `bricks`, `beaver`, `breakdance`, `oxygen`, `divi` or `wpbakery`, use that builder's own duplicate function, API or WP-CLI, and never hand-edit its stored data. `classic`: use `post-creation`.
+- `builder` is `gutenberg` or `elementor`: continue. For `bricks`, `beaver`, `breakdance`, `oxygen`, `divi` or `wpbakery`, use that builder's own duplicate function, API or WP-CLI, and never hand-edit its stored data. `classic`: see the next point.
+- `structure` is `classic`: nothing published in this type has blocks or a page builder. For a page, call `sections` with `post_type` `page` first, and use what it finds. If there is nothing to copy, or the user names a classic item as the reference, follow **Classic editor** below. `structure` missing from the answer means an older plugin: use `post-creation`.
+- `structure` is `sections` but some recent items are `classic`: use the newest one that has sections as the reference.
 
 **Articles** (blog, news, case study): use the same sections as the newest similar item in `recent`. The body goes into the wrapper section (`takes_html`), the rest stays as it is.
 
@@ -72,6 +74,14 @@ Call `start` with the type and slug. Type: what the document or ticket says, els
 3. Nothing fits: use the closest text section, or plain `html`, and flag it.
 
 Prefer examples from one or two pages so the result looks like one design. Alternate backgrounds the way existing pages do. Use `search` to see more examples. Then read the fields of the chosen ones with `section`.
+
+**Classic editor** (no page builder, reference item or structure found): put the content in as it is, as one plain body. Do not look for sections, invent a layout, or ask about it.
+
+- Ignore everything the document says about the page or post itself: type, template, layout, columns, block or section names, design, placement, and labels such as "Hero", "CTA block" or "H2:". Do not follow it and do not paste it. Put those blocks in `ignore_source_blocks` and list them in the report.
+- Take the type from the user or ticket. Otherwise use a post for an article and a page for a landing or service page.
+- Still use the values in `fields` (title, slug, SEO, tags, authors) in their own places, not in the body.
+- Leave the title out of the body, because the theme shows it.
+- Keep headings, paragraphs, lists, tables, links and images in the document's order.
 
 ## 3. Build
 
@@ -108,6 +118,22 @@ One `build` call:
 - Pick `featured_media` and card images from the source images. Give a new image its alt text with `POST /wp/v2/media/{id}` if it has none, after looking at it.
 - If the reference keeps its conclusion in a field (see `fields` in `start`), put it there and leave it out of the body.
 
+**Classic editor:** send `"format": "classic"` and only the content blocks. There is no `from` or `set`.
+
+```json
+{
+  "post_type": "post",
+  "format": "classic",
+  "title": "{{src:3}}",
+  "slug": "the-slug",
+  "source_id": "...",
+  "ignore_source_blocks": ["1-2", "7"],
+  "sections": [ { "source_blocks": "4-6,8-20" } ]
+}
+```
+
+If a label and real text share one block, leave that block out of `source_blocks`, add it to `ignore_source_blocks`, and send its text without the label as `{ "html": "..." }` in the right position. Check that text on the page yourself. To change a classic draft, send all of `sections` again with `post_id`.
+
 On `invalid_sections` nothing was saved: `problems` and `available_fields` say what to correct. Fix and resend.
 
 ## 4. Test and fix, up to 3 rounds
@@ -142,7 +168,7 @@ If the browser refuses the site (certificate, access rule), do not work around i
 
 Keep it short:
 - Draft title, edit link, preview link (valid 2 hours)
-- Table: document section, section used (page), match (same / layout only / none)
+- Table: document section, section used (page), match (same / layout only / none). For a classic draft, say instead that there was no layout to copy and the content was added as plain text
 - Checks passed, what was fixed on the way, checks that did not run
 - Needs a person: gaps in the document, weak matches, missing SEO or images, ignored notes
 - If it came from a ticket: a ready-to-post comment. Post it only if asked
