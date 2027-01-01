@@ -21,7 +21,7 @@ This repository has two parts that work together:
 | Page builder | Status |
 |---|---|
 | Gutenberg, including ACF blocks | **Tested** with pages and blog posts, on desktop and mobile. Recommended. |
-| Elementor | **Tested** on a local site with Elementor 4.2.4 (section and column layouts): building, filling and repairing a draft. Also used successfully on a staging site. Layouts made with Flexbox containers or the Atomic Editor have not been tested separately. |
+| Elementor | **Tested** on a local site with Elementor 4.2.4 (section and column layouts): building, filling and repairing a draft, viewed on desktop and mobile. Also used successfully on a staging site. Layouts made with Flexbox containers or the Atomic Editor have not been tested separately. |
 | Bricks, Beaver Builder, Breakdance, Oxygen, Divi, WPBakery | Detected only. The plugin cannot build drafts for these. |
 | Classic editor (no blocks or page builder) | **Tested.** The content is saved as plain HTML: headings, paragraphs, lists and links, styled by your theme. See below. |
 
@@ -117,6 +117,7 @@ It stops to ask you only when it cannot read the content, the site is live or un
 
 - **Table columns cut off:** some themes stop tables from wrapping. Turn off "Fixed width table cells" on the table block.
 - **"Source text missing" for labels:** the check compares text exactly, so writer labels such as `H2:` or `CTA:` are reported even when the real text is on the page.
+- **Elementor page repeated in the footer:** this happens if the theme runs other text, such as the copyright line, through `apply_filters( 'the_content', ... )`. Fix it in the theme by using `wpautop()` or `wp_kses_post()` there instead.
 - **Local sites:** Claude's browser may block a self-signed certificate. Trust the certificate to allow the desktop and mobile check.
 - **Time limits:** preview links last 2 hours, upload links 15 minutes, and document data one week.
 
